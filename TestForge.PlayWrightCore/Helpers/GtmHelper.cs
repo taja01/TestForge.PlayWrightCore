@@ -1,0 +1,167 @@
+﻿using Microsoft.Playwright;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using TestForge.PlayWrightCore.Models;
+using TestForge.Retry;
+
+namespace TestForge.PlayWrightCore.Helpers
+{
+    public class GtmHelper(IPage page)
+    {
+        private readonly IPage _page = page;
+
+        /// <summary>
+        /// Clears GTM dataLayer
+        /// </summary>
+        public async Task ClearDataLayerAsync()
+        {
+            await _page.EvaluateAsync(@"
+                if (window.dataLayer) {
+                    window.dataLayer.length = 0;
+                } else {
+                    window.dataLayer = [];
+                }
+            ");
+            TestLogger.Info("GTM dataLayer cleared");
+        }
+
+        /// <summary>
+        /// Gets all GTM events by event name
+        /// </summary>
+        public async Task<List<DataLayerEvent>> GetEventsByNameAsync(string eventName)
+        {
+            var allEvents = await GetAllEventsAsync();
+
+            return allEvents.Where(e => e.Event == eventName).ToList();
+        }
+
+        /// <summary>
+        /// Gets all events from GTM dataLayer
+        /// </summary>
+        public async Task<List<DataLayerEvent>> GetAllEventsAsync()
+        {
+            var jsonElement = await _page.EvaluateAsync("() => window.dataLayer || []");
+            var stringValue = jsonElement.Value.ToString();
+
+            var options = new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true,
+                DefaultIgnoreCondition = JsonIgnoreCondition.Never
+            };
+
+            var allEvents = new List<DataLayerEvent>();
+
+            try
+            {
+                using var doc = JsonDocument.Parse(stringValue);
+                foreach (var element in doc.RootElement.EnumerateArray())
+                {
+                    var dataLayerEvent = new DataLayerEvent();
+
+                    foreach (var property in element.EnumerateObject())
+                    {
+                        if (property.Name == "event" && property.Value.ValueKind == JsonValueKind.String)
+                        {
+                            dataLayerEvent.Event = property.Value.GetString() ?? string.Empty;
+                        }
+                        else if (property.Value.ValueKind != JsonValueKind.Undefined &&
+                                 !property.Value.ToString().StartsWith("ref:"))
+                        {
+                            // Skip DOM node references and add other properties to AdditionalData
+                            dataLayerEvent.AdditionalData ??= new Dictionary<string, JsonElement>();
+                            dataLayerEvent.AdditionalData[property.Name] = property.Value.Clone();
+                        }
+                    }
+
+                    allEvents.Add(dataLayerEvent);
+                }
+            }
+            catch (JsonException ex)
+            {
+                TestLogger.Warning($"Failed to parse dataLayer: {ex.Message}");
+                return [];
+            }
+
+            return allEvents;
+        }
+
+        /// <summary>
+        /// Validates that a GTM event exists and contains expected attributes
+        /// </summary>
+        /// <param name="eventName">The name of the GTM event to validate</param>
+        /// <param name="expectedAttributes">Dictionary of expected field-value pairs</param>
+        /// <exception cref="AssertionException">Thrown when event is not found or attributes don't match</exception>
+        public async Task ValidateEventAttributesAsync(string eventName, Dictionary<string, string> expectedAttributes)
+        {
+            var events = await GetEventsByNameAsync(eventName);
+
+            if (events.Count == 0)
+            {
+                throw new AssertionException($"GTM event '{eventName}' was not found");
+            }
+
+            var latestEvent = events.Last();
+
+            foreach (var attribute in expectedAttributes)
+            {
+                if (!latestEvent.AdditionalData.TryGetValue(attribute.Key, out var actualValue))
+                {
+                    throw new AssertionException($"GTM event attribute '{attribute.Key}' was not found in event '{eventName}'");
+                }
+
+                var actualValueString = actualValue.ToString();
+                if (actualValueString != attribute.Value)
+                {
+                    throw new AssertionException($"Expected GTM event attribute '{attribute.Key}' to be '{attribute.Value}', but was '{actualValueString}'");
+                }
+            }
+
+            TestLogger.Info($"GTM event '{eventName}' validated successfully with {expectedAttributes.Count} attributes");
+        }
+
+        public async Task ValidateEventTriggeredAsync(GtmEventDetails eventDetails)
+        {
+            var events = await RetryPolicy.Create()
+                .WithPollingInterval(TimeSpan.FromSeconds(1))
+                .WithTimeout(TimeSpan.FromSeconds(10))
+                .ExecuteAsync(async () =>
+                {
+                    var allEvents = await GetAllEventsAsync();
+                    var filltered = allEvents.Where(e => e.Event == eventDetails.Event).ToList();
+
+                    if (filltered.Any())
+                    {
+                        return filltered;
+                    }
+                    else return null;
+                });
+
+            Assert.That(events, Has.Count.EqualTo(1),
+                $"Expected exactly one '{eventDetails.Event}' GTM event");
+
+            var eventData = events.First().AdditionalData;
+
+            Assert.Multiple(() =>
+            {
+                if (eventData.TryGetValue("page", out var pageValue))
+                {
+                    Assert.That(pageValue.ToString(), Is.EqualTo(eventDetails.Page),
+                   $"Expected page to be '{eventDetails.Page}'");
+                }
+
+                if (eventData.TryGetValue("claim_section", out var claimSectionValue))
+                {
+                    Assert.That(claimSectionValue.ToString(), Is.EqualTo(eventDetails.Section),
+                    $"Expected claim_section to be '{eventDetails.Section}'");
+                }
+
+                if (eventData.TryGetValue("error", out var errorValue))
+                {
+                    Assert.That(errorValue.ToString(), Is.EqualTo(eventDetails.Error),
+                   $"Expected claim_section to be '{eventDetails.Error}'");
+                }
+
+            });
+        }
+    }
+}
