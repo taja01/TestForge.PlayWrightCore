@@ -29,9 +29,11 @@ namespace TestForge.PlayWrightCore.Helpers
         /// </summary>
         public async Task<List<DataLayerEvent>> GetEventsByNameAsync(string eventName)
         {
-            var allEvents = await GetAllEventsAsync();
+            var matchingEvents = await _page.EvaluateAsync(
+                "eventName => Array.isArray(window.dataLayer) ? window.dataLayer.filter(item => item && item.event === eventName) : []",
+                eventName);
 
-            return allEvents.Where(e => e.Event == eventName).ToList();
+            return ParseEvents(matchingEvents.Value);
         }
 
         /// <summary>
@@ -40,9 +42,13 @@ namespace TestForge.PlayWrightCore.Helpers
         public async Task<List<DataLayerEvent>> GetAllEventsAsync()
         {
             var jsonElement = await _page.EvaluateAsync("() => window.dataLayer || []");
-            var allEvents = new List<DataLayerEvent>();
+            return ParseEvents(jsonElement.Value);
+        }
 
-            foreach (var element in jsonElement.Value.EnumerateArray())
+        private static List<DataLayerEvent> ParseEvents(JsonElement jsonElement)
+        {
+            var events = new List<DataLayerEvent>();
+            foreach (var element in jsonElement.EnumerateArray())
             {
                 var dataLayerEvent = new DataLayerEvent();
 
@@ -60,10 +66,10 @@ namespace TestForge.PlayWrightCore.Helpers
                     }
                 }
 
-                allEvents.Add(dataLayerEvent);
+                events.Add(dataLayerEvent);
             }
 
-            return allEvents;
+            return events;
         }
 
         /// <summary>

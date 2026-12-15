@@ -10,11 +10,35 @@ namespace TestForge.PlayWrightCore.Tests;
 public class GtmHelperTests
 {
     [Test]
-    public async Task ValidateEventTriggeredAsync_ReadsFullDataLayerOnlyAfterEventAppears()
+    public async Task GetEventsByNameAsync_FiltersDataLayerInTheBrowser()
+    {
+        using var dataLayer = JsonDocument.Parse("[{\"event\":\"page_view\",\"page\":\"home\"},{\"event\":\"click\",\"target\":\"button\"}]");
+        using var filteredEvents = JsonDocument.Parse("[{\"event\":\"page_view\",\"page\":\"home\"}]");
+        var page = PageProxy.Create(out var state);
+        state.DataLayer = dataLayer.RootElement.Clone();
+        state.FilteredEvents = filteredEvents.RootElement.Clone();
+        var helper = new GtmHelper(page);
+
+        var events = await helper.GetEventsByNameAsync("page_view");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(events, Has.Count.EqualTo(1));
+            Assert.That(events[0].Event, Is.EqualTo("page_view"));
+            Assert.That(events[0].AdditionalData["page"].GetString(), Is.EqualTo("home"));
+            Assert.That(state.FilterCallCount, Is.EqualTo(1));
+            Assert.That(state.EventName, Is.EqualTo("page_view"));
+            Assert.That(state.FilterExpression, Does.Contain("filter(item => item && item.event === eventName)"));
+        });
+    }
+
+    [Test]
+    public async Task ValidateEventTriggeredAsync_ReadsMatchingEventsOnlyAfterEventAppears()
     {
         using var dataLayer = JsonDocument.Parse("[{\"event\":\"page_view\",\"page\":\"home\"}]");
         var page = PageProxy.Create(out var state);
         state.DataLayer = dataLayer.RootElement.Clone();
+        state.FilteredEvents = dataLayer.RootElement.Clone();
         var helper = new GtmHelper(page);
 
         await helper.ValidateEventTriggeredAsync(new GtmEventDetails
@@ -26,7 +50,8 @@ public class GtmHelperTests
         Assert.Multiple(() =>
         {
             Assert.That(state.EventPresenceCheckCount, Is.EqualTo(1));
-            Assert.That(state.FullDataLayerReadCount, Is.EqualTo(1));
+            Assert.That(state.FilterCallCount, Is.EqualTo(1));
+            Assert.That(state.FullDataLayerReadCount, Is.Zero);
             Assert.That(state.EventName, Is.EqualTo("page_view"));
         });
     }
@@ -34,9 +59,12 @@ public class GtmHelperTests
     public class PageProxy : DispatchProxy
     {
         public JsonElement DataLayer { get; set; }
+        public JsonElement FilteredEvents { get; set; }
         public int EventPresenceCheckCount { get; private set; }
         public int FullDataLayerReadCount { get; private set; }
+        public int FilterCallCount { get; private set; }
         public string? EventName { get; private set; }
+        public string? FilterExpression { get; private set; }
 
         public static IPage Create(out PageProxy state)
         {
@@ -50,11 +78,20 @@ public class GtmHelperTests
             if (targetMethod?.Name != nameof(IPage.EvaluateAsync))
                 throw new NotSupportedException($"Unexpected page member: {targetMethod?.Name}");
 
-            if (targetMethod.IsGenericMethod)
+            var expression = (string)args![0]!;
+            if (expression.Contains("some(item =>", StringComparison.Ordinal))
             {
                 EventPresenceCheckCount++;
                 EventName = (string)args![1]!;
                 return Task.FromResult(true);
+            }
+
+            if (expression.Contains("filter(item =>", StringComparison.Ordinal))
+            {
+                FilterCallCount++;
+                FilterExpression = expression;
+                EventName = (string)args![1]!;
+                return Task.FromResult<JsonElement?>(FilteredEvents);
             }
 
             FullDataLayerReadCount++;
