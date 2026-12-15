@@ -1,70 +1,29 @@
 ﻿using Microsoft.Playwright;
-using System.Text.Json;
+using TestForge.PlayWrightCore.Helpers;
 
 namespace TestForge.PlayWrightCore.API
 {
     public class MockResponseHandler
     {
-        private readonly IPage _page;
+        private readonly MockHelper _mockHelper;
 
-        public MockResponseHandler(IPage page) => _page = page;
-
-        public async Task MockApiResponseAsync<T>(string urlPattern, T responseData, int statusCode = 200)
+        public MockResponseHandler(IPage page)
         {
-            await _page.RouteAsync(urlPattern, async route =>
-            {
-                await route.FulfillAsync(new RouteFulfillOptions
-                {
-                    Status = statusCode,
-                    ContentType = "application/json",
-                    Body = JsonSerializer.Serialize(responseData)
-                });
-            });
+            _mockHelper = new MockHelper(page, wrapUrlPatterns: false);
         }
 
-        public async Task MockApiResponseFromFileAsync(string urlPattern, string jsonFilePath, int statusCode = 200)
-        {
-            var jsonContent = await File.ReadAllTextAsync(jsonFilePath);
+        public Task MockApiResponseAsync<T>(string urlPattern, T responseData, int statusCode = 200) =>
+            _mockHelper.MockApiResponseAsync(urlPattern, statusCode, responseData);
 
-            await _page.RouteAsync(urlPattern, async route =>
-            {
-                await route.FulfillAsync(new RouteFulfillOptions
-                {
-                    Status = statusCode,
-                    ContentType = "application/json",
-                    Body = jsonContent
-                });
-            });
-        }
+        public Task MockApiResponseFromFileAsync(string urlPattern, string jsonFilePath, int statusCode = 200) =>
+            _mockHelper.MockApiResponseFromFileAsync(urlPattern, statusCode, jsonFilePath);
 
-        public async Task MockApiFailureAsync(string urlPattern, int statusCode = 500, string errorMessage = "Internal Server Error")
-        {
-            await _page.RouteAsync(urlPattern, async route =>
-            {
-                await route.FulfillAsync(new RouteFulfillOptions
-                {
-                    Status = statusCode,
-                    ContentType = "application/json",
-                    Body = JsonSerializer.Serialize(new { error = errorMessage })
-                });
-            });
-        }
+        public Task MockApiFailureAsync(string urlPattern, int statusCode = 500, string errorMessage = "Internal Server Error") =>
+            _mockHelper.MockApiFailureAsync(urlPattern, statusCode, errorMessage);
 
-        public async Task InterceptAndModifyRequestAsync(string urlPattern, Dictionary<string, string> headers)
-        {
-            await _page.RouteAsync(urlPattern, async route =>
-            {
-                var request = route.Request;
-                await route.ContinueAsync(new RouteContinueOptions
-                {
-                    Headers = headers
-                });
-            });
-        }
+        public Task InterceptAndModifyRequestAsync(string urlPattern, Dictionary<string, string> headers) =>
+            _mockHelper.InterceptAndModifyRequestAsync(urlPattern, headers);
 
-        public async Task UnrouteAllAsync()
-        {
-            await _page.UnrouteAllAsync();
-        }
+        public Task UnrouteAllAsync() => _mockHelper.ClearAllMocksAsync();
     }
 }
