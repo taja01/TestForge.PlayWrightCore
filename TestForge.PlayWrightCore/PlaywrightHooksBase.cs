@@ -175,41 +175,67 @@ namespace TestForge.PlayWrightCore
                 TestLogger.Error($"Scenario failed: {scenarioContext.TestError.Message}");
             }
 
-            // ── 1. SCREENSHOT ──────────────────────────────────────────────
-            var takeScreenshot = pwSettings.Screenshot switch
+            try
             {
-                "on" => true,
-                "only-on-failure" => isFailed,
-                _ => false
-            };
+                // ── 1. SCREENSHOT ──────────────────────────────────────────────
+                var takeScreenshot = pwSettings.Screenshot switch
+                {
+                    "on" => true,
+                    "only-on-failure" => isFailed,
+                    _ => false
+                };
 
-            if (takeScreenshot && _page != null)
-            {
-                var screenshotDir = Path.GetFullPath(reporting.ScreenshotFolder);
-                Directory.CreateDirectory(screenshotDir);
-                var screenshotPath = Path.Combine(screenshotDir, $"{safeTitle}_{timestamp}.png");
+                if (takeScreenshot && _page != null)
+                {
+                    var screenshotDir = Path.GetFullPath(reporting.ScreenshotFolder);
+                    Directory.CreateDirectory(screenshotDir);
+                    var screenshotPath = Path.Combine(screenshotDir, $"{safeTitle}_{timestamp}.png");
 
-                TestLogger.Info($"📸 Saving screenshot to: {screenshotPath}");
-                await _page.ScreenshotAsync(new PageScreenshotOptions { Path = screenshotPath, FullPage = true });
-                TestLogger.Screenshot(screenshotPath);
-                TestLogger.Info($"📸 Screenshot saved successfully → {screenshotPath}");
-            }
-            else
-            {
-                TestLogger.Info($"📸 Screenshot skipped (setting: '{pwSettings.Screenshot}', failed: {isFailed})");
-            }
+                    TestLogger.Info($"📸 Saving screenshot to: {screenshotPath}");
+                    await _page.ScreenshotAsync(new PageScreenshotOptions { Path = screenshotPath, FullPage = true });
+                    TestLogger.Screenshot(screenshotPath);
+                    TestLogger.Info($"📸 Screenshot saved successfully → {screenshotPath}");
+                }
+                else
+                {
+                    TestLogger.Info($"📸 Screenshot skipped (setting: '{pwSettings.Screenshot}', failed: {isFailed})");
+                }
 
-            // ── 2. VIDEO ───────────────────────────────────────────────────
-            var saveVideo = pwSettings.Video switch
-            {
-                "on" => true,
-                "retain-on-failure" => isFailed,
-                _ => false
-            };
+                // ── 2. TRACE ───────────────────────────────────────────────────
+                var saveTrace = pwSettings.Trace switch
+                {
+                    "on" => true,
+                    "retain-on-failure" => isFailed,
+                    _ => false
+                };
 
-            if (saveVideo && _page?.Video != null)
-            {
-                try
+                if (_context != null && pwSettings.Trace != "off")
+                {
+                    string? tracePath = null;
+                    if (saveTrace)
+                    {
+                        var traceDir = Path.GetFullPath(reporting.TracesFolder);
+                        Directory.CreateDirectory(traceDir);
+                        tracePath = Path.Combine(traceDir, $"{safeTitle}_{timestamp}.zip");
+                    }
+
+                    await _context.Tracing.StopAsync(new TracingStopOptions { Path = tracePath });
+                    if (tracePath != null)
+                    {
+                        TestLogger.Artifact("TRACE", tracePath);
+                        TestLogger.Info($"Trace saved successfully → {tracePath}");
+                    }
+                }
+
+                // ── 3. VIDEO ───────────────────────────────────────────────────
+                var saveVideo = pwSettings.Video switch
+                {
+                    "on" => true,
+                    "retain-on-failure" => isFailed,
+                    _ => false
+                };
+
+                if (saveVideo && _page?.Video != null)
                 {
                     var rawVideoPath = await _page.Video.PathAsync();
                     var videoDir = Path.GetFullPath(reporting.VideoFolder);
@@ -233,48 +259,49 @@ namespace TestForge.PlayWrightCore
                         TestLogger.Warning($"🎥 Video file not found at temp path: {rawVideoPath}");
                     }
                 }
-                catch (Exception ex)
+                else
                 {
-                    TestLogger.Warning($"🎥 Could not save video: {ex.Message}");
+                    TestLogger.Info($"🎥 Video skipped (setting: '{pwSettings.Video}', failed: {isFailed})");
                 }
             }
-            else
+            catch
             {
-                TestLogger.Info($"🎥 Video skipped (setting: '{pwSettings.Video}', failed: {isFailed})");
+                status = "FAILED";
+                throw;
             }
-
-            // ── 3. TRACE ───────────────────────────────────────────────────
-            var saveTrace = pwSettings.Trace switch
+            finally
             {
-                "on" => true,
-                "retain-on-failure" => isFailed,
-                _ => false
-            };
-
-            if (_context != null && pwSettings.Trace != "off")
-            {
-                string? tracePath = null;
-                if (saveTrace)
+                try
                 {
-                    var traceDir = Path.GetFullPath(reporting.TracesFolder);
-                    Directory.CreateDirectory(traceDir);
-                    tracePath = Path.Combine(traceDir, $"{safeTitle}_{timestamp}.zip");
+                    if (_page != null) { await _page.CloseAsync(); _page = null; }
                 }
-
-                await _context.Tracing.StopAsync(new TracingStopOptions { Path = tracePath });
-                if (tracePath != null)
+                finally
                 {
-                    TestLogger.Artifact("TRACE", tracePath);
-                    TestLogger.Info($"Trace saved successfully → {tracePath}");
+                    try
+                    {
+                        if (_context != null) await _context.CloseAsync();
+                    }
+                    finally
+                    {
+                        try
+                        {
+                            if (_context != null) await _context.DisposeAsync();
+                        }
+                        finally
+                        {
+                            _context = null;
+                            try
+                            {
+                                if (_browserManager != null) await _browserManager.DisposeAsync();
+                            }
+                            finally
+                            {
+                                TestLogger.TestEnd(scenarioTitle, status);
+                            }
+                        }
+                    }
                 }
             }
-
-            // ── 4. CLEANUP ─────────────────────────────────────────────────
-            if (_page != null) { await _page.CloseAsync(); _page = null; }
-            if (_context != null) { await _context.CloseAsync(); await _context.DisposeAsync(); _context = null; }
-            if (_browserManager != null) await _browserManager.DisposeAsync();
-
-            TestLogger.TestEnd(scenarioTitle, status);
 
             if (scenarioTimedOut)
             {
