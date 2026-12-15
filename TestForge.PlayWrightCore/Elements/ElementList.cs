@@ -3,7 +3,11 @@ using TestForge.PlayWrightCore.Helpers;
 
 namespace TestForge.PlayWrightCore.Elements
 {
-    public class ElementList<T>(ILocator rootLocator, Func<ILocator, T> factory, string listName = "Element List") where T : AbstractWebElementContainer
+    /// <summary>
+    /// Provides access to locator-backed element wrappers. Each read is live by default;
+    /// set <paramref name="cacheItems"/> to use an explicit snapshot until <see cref="Refresh"/> is called.
+    /// </summary>
+    public class ElementList<T>(ILocator rootLocator, Func<ILocator, T> factory, string listName = "Element List", bool cacheItems = false) where T : AbstractWebElementContainer
     {
         private List<T>? _cache;
 
@@ -26,7 +30,7 @@ namespace TestForge.PlayWrightCore.Elements
         /// </summary>
         public async Task<int> CountAsync()
         {
-            if (_cache != null)
+            if (cacheItems && _cache != null)
             {
                 TestLogger.Debug($"{listName} count (cached): {_cache.Count}");
                 return _cache.Count;
@@ -42,7 +46,7 @@ namespace TestForge.PlayWrightCore.Elements
         /// </summary>
         public async Task<List<T>> ItemsAsync()
         {
-            if (_cache != null)
+            if (cacheItems && _cache != null)
             {
                 TestLogger.Debug($"Returning cached {listName} ({_cache.Count} items)");
                 return _cache;
@@ -58,7 +62,10 @@ namespace TestForge.PlayWrightCore.Elements
                 // Map them to custom wrapper T
                 var elements = locators.Select(locator => factory(locator)).ToList();
 
-                _cache = elements;
+                if (cacheItems)
+                {
+                    _cache = elements;
+                }
 
                 TestLogger.Success($"Fetched {elements.Count} items from {listName}");
                 return elements;
@@ -75,7 +82,7 @@ namespace TestForge.PlayWrightCore.Elements
         /// </summary>
         public async Task<T> GetAsync(int index)
         {
-            if (_cache != null)
+            if (cacheItems && _cache != null)
             {
                 if (index >= _cache.Count || index < 0)
                 {
