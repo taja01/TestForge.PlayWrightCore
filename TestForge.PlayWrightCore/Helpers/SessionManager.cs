@@ -99,16 +99,12 @@ namespace TestForge.PlayWrightCore.Helpers
 
         public async Task SetLocalStorageAsync(string key, string value)
         {
-            await _page.EvaluateAsync($@"
-                window.localStorage.setItem('{key}', '{value}');
-            ");
+            await _page.EvaluateAsync("([key, value]) => window.localStorage.setItem(key, value)", new[] { key, value });
         }
 
         public async Task<string?> GetLocalStorageAsync(string key)
         {
-            return await _page.EvaluateAsync<string?>($@"
-                window.localStorage.getItem('{key}');
-            ");
+            return await _page.EvaluateAsync<string?>("key => window.localStorage.getItem(key)", key);
         }
 
         public async Task ClearLocalStorageAsync()
@@ -149,7 +145,7 @@ namespace TestForge.PlayWrightCore.Helpers
 
         public async Task SetSessionStorageAsync(string key, string value)
         {
-            await _page.EvaluateAsync($"window.sessionStorage.setItem('{key}', '{value}');");
+            await _page.EvaluateAsync("([key, value]) => window.sessionStorage.setItem(key, value)", new[] { key, value });
         }
     }
 }
