@@ -2,7 +2,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Playwright;
-using NUnit.Framework;
 using Reqnroll;
 using Reqnroll.BoDi;
 using TestForge.PlayWrightCore.Config;
@@ -17,6 +16,8 @@ namespace TestForge.PlayWrightCore
         private IBrowserContext? _context;
         private IPage? _page;
         private CancellationTokenSource? _timeoutCancellationTokenSource;
+        private TaskCompletionSource<bool>? _scenarioFinished;
+        private Task? _scenarioTimeoutTask;
 
         private const int DefaultScenarioTimeoutMs = 120000;
 
@@ -104,9 +105,9 @@ namespace TestForge.PlayWrightCore
 
             var timeoutMs = GetScenarioTimeout();
             _timeoutCancellationTokenSource = new CancellationTokenSource(TimeSpan.FromMilliseconds(timeoutMs));
+            _scenarioFinished = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _scenarioTimeoutTask = Task.Delay(Timeout.Infinite, _timeoutCancellationTokenSource.Token);
             TestLogger.Info($"Scenario timeout: {timeoutMs}ms");
-
-            _ = MonitorScenarioTimeoutAsync(_timeoutCancellationTokenSource.Token);
 
             _browserManager = new BrowserManager();
             _context = await _browserManager.CreateContextAsync();
@@ -140,11 +141,21 @@ namespace TestForge.PlayWrightCore
         [AfterScenario]
         public async Task AfterScenario()
         {
+            var scenarioTitle = scenarioContext.ScenarioInfo.Title;
+            var scenarioFinished = _scenarioFinished;
+            var scenarioTimeoutTask = _scenarioTimeoutTask;
+            var scenarioTimedOut = false;
+
+            if (scenarioFinished != null && scenarioTimeoutTask != null)
+            {
+                scenarioFinished.TrySetResult(true);
+                scenarioTimedOut = await Task.WhenAny(scenarioTimeoutTask, scenarioFinished.Task) == scenarioTimeoutTask;
+            }
+
             _timeoutCancellationTokenSource?.Cancel();
             _timeoutCancellationTokenSource?.Dispose();
 
-            var scenarioTitle = scenarioContext.ScenarioInfo.Title;
-            var isFailed = scenarioContext.TestError != null;
+            var isFailed = scenarioContext.TestError != null || scenarioTimedOut;
             var status = isFailed ? "FAILED" : "PASSED";
             var config = PlayWrightConfigurationManager.Instance;
             var pwSettings = config.PlaywrightSettings;
@@ -155,8 +166,14 @@ namespace TestForge.PlayWrightCore
                 .Split(Path.GetInvalidFileNameChars()));
             var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
 
-            if (isFailed)
-                TestLogger.Error($"Scenario failed: {scenarioContext.TestError!.Message}");
+            if (scenarioTimedOut)
+            {
+                TestLogger.Error($"Scenario '{scenarioTitle}' exceeded its timeout.");
+            }
+            else if (scenarioContext.TestError != null)
+            {
+                TestLogger.Error($"Scenario failed: {scenarioContext.TestError.Message}");
+            }
 
             // ── 1. SCREENSHOT ──────────────────────────────────────────────
             var takeScreenshot = pwSettings.Screenshot switch
@@ -246,27 +263,15 @@ namespace TestForge.PlayWrightCore
             if (_browserManager != null) await _browserManager.DisposeAsync();
 
             TestLogger.TestEnd(scenarioTitle, status);
+
+            if (scenarioTimedOut)
+            {
+                throw new TimeoutException($"Scenario '{scenarioTitle}' exceeded its timeout.");
+            }
         }
 
         // ── Helpers ────────────────────────────────────────────────────────
 
         protected virtual int GetScenarioTimeout() => DefaultScenarioTimeoutMs;
-
-        private async Task MonitorScenarioTimeoutAsync(CancellationToken cancellationToken)
-        {
-            try
-            {
-                await Task.Delay(Timeout.Infinite, cancellationToken);
-            }
-            catch (TaskCanceledException)
-            {
-                if (!cancellationToken.IsCancellationRequested)
-                {
-                    TestLogger.Error("Scenario timeout exceeded!");
-                    throw new TimeoutException(
-                        $"Scenario '{scenarioContext.ScenarioInfo.Title}' exceeded timeout");
-                }
-            }
-        }
     }
 }
