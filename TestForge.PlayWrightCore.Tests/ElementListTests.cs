@@ -83,6 +83,35 @@ public class ElementListTests
     }
 
     [Test]
+    public async Task ForEachAsync_StreamsLiveItemsInOrderWithoutMaterializingAllLocators()
+    {
+        var locator = MutableLocatorProxy.Create(out var state);
+        state.Count = 3;
+        var createdItems = 0;
+        var visitedItems = new List<string>();
+        var elementList = new ElementList<WebElement>(locator, item =>
+        {
+            createdItems++;
+            return new WebElement(item, createdItems.ToString());
+        });
+
+        await elementList.ForEachAsync(item =>
+        {
+            visitedItems.Add(item.PropertyName);
+            return Task.CompletedTask;
+        });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(visitedItems, Is.EqualTo(new[] { "1", "2", "3" }));
+            Assert.That(createdItems, Is.EqualTo(3));
+            Assert.That(state.AllCallCount, Is.Zero);
+            Assert.That(state.CountCallCount, Is.EqualTo(1));
+            Assert.That(state.NthCallCount, Is.EqualTo(3));
+        });
+    }
+
+    [Test]
     public async Task FilterAsync_StreamsLiveItemsInOrderWithoutMaterializingAllLocators()
     {
         var locator = MutableLocatorProxy.Create(out var state);

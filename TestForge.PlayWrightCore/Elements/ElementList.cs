@@ -218,12 +218,23 @@ namespace TestForge.PlayWrightCore.Elements
         /// </summary>
         public async Task ForEachAsync(Func<T, Task> action)
         {
-            var items = await ItemsAsync();
-            TestLogger.Debug($"Executing action on {items.Count} items in {listName}");
-
-            foreach (var item in items)
+            if (cacheItems)
             {
-                await action(item);
+                var items = await ItemsAsync();
+                TestLogger.Debug($"Executing action on {items.Count} items in {listName}");
+                foreach (var item in items)
+                {
+                    await action(item);
+                }
+
+                return;
+            }
+
+            var count = await rootLocator.CountAsync();
+            TestLogger.Debug($"Executing action on {count} items in {listName}");
+            for (var index = 0; index < count; index++)
+            {
+                await action(factory(rootLocator.Nth(index)));
             }
         }
 
