@@ -32,12 +32,9 @@ namespace TestForge.PlayWrightCore.Elements
 
                 }).ConfigureAwait(false);
 
-            var values = new List<string>();
-            foreach (var option in options)
-            {
-                values.Add(await option.GetAttributeAsync("value"));
-            }
-            return values;
+            return (await RootElement.Locator("option")
+                .EvaluateAllAsync<string[]>("options => options.map(option => option.value)"))
+                .ToList();
         }
 
     }
