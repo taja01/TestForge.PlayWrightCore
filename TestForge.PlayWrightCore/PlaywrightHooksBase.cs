@@ -253,8 +253,20 @@ namespace TestForge.PlayWrightCore
 
             if (_context != null && pwSettings.Trace != "off")
             {
-                var tracePath = saveTrace ? Path.Combine() : null;
+                string? tracePath = null;
+                if (saveTrace)
+                {
+                    var traceDir = Path.GetFullPath(reporting.TracesFolder);
+                    Directory.CreateDirectory(traceDir);
+                    tracePath = Path.Combine(traceDir, $"{safeTitle}_{timestamp}.zip");
+                }
+
                 await _context.Tracing.StopAsync(new TracingStopOptions { Path = tracePath });
+                if (tracePath != null)
+                {
+                    TestLogger.Artifact("TRACE", tracePath);
+                    TestLogger.Info($"Trace saved successfully → {tracePath}");
+                }
             }
 
             // ── 4. CLEANUP ─────────────────────────────────────────────────
