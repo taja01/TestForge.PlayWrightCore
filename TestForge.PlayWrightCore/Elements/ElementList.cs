@@ -203,13 +203,19 @@ namespace TestForge.PlayWrightCore.Elements
         /// </summary>
         public async Task<List<string>> GetAllTextContentsAsync()
         {
-            var items = await ItemsAsync();
-            var texts = new List<string>();
-
-            foreach (var item in items)
+            List<string> texts;
+            if (cacheItems)
             {
-                var text = await item.GetTextContentAsync();
-                texts.Add(text);
+                var items = await ItemsAsync();
+                texts = new List<string>(items.Count);
+                foreach (var item in items)
+                {
+                    texts.Add(await item.GetTextContentAsync());
+                }
+            }
+            else
+            {
+                texts = (await rootLocator.AllTextContentsAsync()).ToList();
             }
 
             TestLogger.Debug($"Extracted {texts.Count} text values from {listName}");

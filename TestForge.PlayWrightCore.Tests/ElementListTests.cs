@@ -83,6 +83,48 @@ public class ElementListTests
     }
 
     [Test]
+    public async Task GetAllTextContentsAsync_UsesBatchedLocatorReadByDefault()
+    {
+        var locator = MutableLocatorProxy.Create(out var state);
+        state.TextContents = ["first", "second"];
+        var elementList = new ElementList<WebElement>(locator, item => new WebElement(item, "item"));
+
+        var texts = await elementList.GetAllTextContentsAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(texts, Is.EqualTo(new[] { "first", "second" }));
+            Assert.That(state.AllTextContentsCallCount, Is.EqualTo(1));
+            Assert.That(state.AllCallCount, Is.Zero);
+        });
+    }
+
+    [Test]
+    public async Task GetAllTextContentsAsync_UsesCachedItemsWhenCachingIsEnabled()
+    {
+        var locator = MutableLocatorProxy.Create(out var state);
+        var firstItem = MutableLocatorProxy.Create(out var firstItemState);
+        firstItemState.TextContent = "first";
+        var secondItem = MutableLocatorProxy.Create(out var secondItemState);
+        secondItemState.TextContent = "second";
+        state.Items = [firstItem, secondItem];
+        var elementList = new ElementList<WebElement>(
+            locator,
+            item => new WebElement(item, "item"),
+            cacheItems: true);
+
+        var texts = await elementList.GetAllTextContentsAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(texts, Is.EqualTo(new[] { "first", "second" }));
+            Assert.That(state.AllTextContentsCallCount, Is.Zero);
+            Assert.That(firstItemState.TextContentCallCount, Is.EqualTo(1));
+            Assert.That(secondItemState.TextContentCallCount, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
     public async Task CountAsync_UsesCachedSnapshotOnlyWhenOptedIn()
     {
         var locator = MutableLocatorProxy.Create(out var state);
@@ -104,6 +146,12 @@ public class ElementListTests
     public class MutableLocatorProxy : DispatchProxy
     {
         public int Count { get; set; }
+        public IReadOnlyList<string> TextContents { get; set; } = [];
+        public IReadOnlyList<ILocator> Items { get; set; } = [];
+        public string? TextContent { get; set; }
+        public int AllCallCount { get; private set; }
+        public int AllTextContentsCallCount { get; private set; }
+        public int TextContentCallCount { get; private set; }
 
         public static ILocator Create(out MutableLocatorProxy state)
         {
@@ -117,9 +165,29 @@ public class ElementListTests
             return targetMethod?.Name switch
             {
                 nameof(ILocator.CountAsync) => Task.FromResult(Count),
-                nameof(ILocator.AllAsync) => Task.FromResult<IReadOnlyList<ILocator>>([]),
+                nameof(ILocator.AllAsync) => GetAllAsync(),
+                nameof(ILocator.AllTextContentsAsync) => GetAllTextContentsAsync(),
+                nameof(ILocator.TextContentAsync) => GetTextContentAsync(),
                 _ => throw new NotSupportedException($"Unexpected locator member: {targetMethod?.Name}")
             };
+        }
+
+        private Task<IReadOnlyList<ILocator>> GetAllAsync()
+        {
+            AllCallCount++;
+            return Task.FromResult(Items);
+        }
+
+        private Task<IReadOnlyList<string>> GetAllTextContentsAsync()
+        {
+            AllTextContentsCallCount++;
+            return Task.FromResult(TextContents);
+        }
+
+        private Task<string?> GetTextContentAsync()
+        {
+            TextContentCallCount++;
+            return Task.FromResult(TextContent);
         }
     }
 }
