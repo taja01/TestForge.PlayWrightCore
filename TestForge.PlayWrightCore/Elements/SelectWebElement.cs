@@ -1,5 +1,4 @@
 ﻿using Microsoft.Playwright;
-using TestForge.Retry;
 
 namespace TestForge.PlayWrightCore.Elements
 {
@@ -21,18 +20,14 @@ namespace TestForge.PlayWrightCore.Elements
 
         public async Task<List<string>> GetOptionValuesAsync()
         {
-            var options = await RetryPolicy.Create()
-                .WithPollingInterval(TimeSpan.FromSeconds(1))
-                .WithTimeout(TimeSpan.FromSeconds(10))
-                .ExecuteAsync(async () =>
-                {
-                    var o = await RootElement.Locator("option").AllAsync();
+            var options = RootElement.Locator("option");
+            await options.First.WaitForAsync(new LocatorWaitForOptions
+            {
+                State = WaitForSelectorState.Attached,
+                Timeout = 10000
+            }).ConfigureAwait(false);
 
-                    return o.Count > 0 ? o : null;
-
-                }).ConfigureAwait(false);
-
-            return (await RootElement.Locator("option")
+            return (await options
                 .EvaluateAllAsync<string[]>("options => options.map(option => option.value)"))
                 .ToList();
         }
