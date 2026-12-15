@@ -58,11 +58,20 @@ namespace TestForge.PlayWrightCore
                     Width = config.ViewportWidth,
                     Height = config.ViewportHeight
                 },
-                Permissions = [], // Browser won't ask for location.
+                Permissions = contextConfig.Permissions,
                 IgnoreHTTPSErrors = config.IgnoreHTTPSErrors,
                 AcceptDownloads = config.AcceptDownloads,
                 Locale = contextConfig.Locale,
                 TimezoneId = contextConfig.TimezoneId,
+                UserAgent = contextConfig.UserAgent,
+                Geolocation = contextConfig.Geolocation is null
+                    ? null
+                    : new Microsoft.Playwright.Geolocation
+                    {
+                        Latitude = contextConfig.Geolocation.Latitude,
+                        Longitude = contextConfig.Geolocation.Longitude,
+                        Accuracy = contextConfig.Geolocation.Accuracy
+                    },
                 ColorScheme = contextConfig.ColorScheme.ToLower() switch
                 {
                     "dark" => ColorScheme.Dark,
