@@ -22,6 +22,67 @@ public class ElementListTests
     }
 
     [Test]
+    public async Task WaitForCountAsync_RefreshesCachedSnapshotBeforeChecking()
+    {
+        var locator = MutableLocatorProxy.Create(out var state);
+        var elementList = new ElementList<WebElement>(
+            locator,
+            item => new WebElement(item, "item"),
+            cacheItems: true);
+
+        await elementList.ItemsAsync();
+        state.Count = 1;
+
+        await elementList.WaitForCountAsync(expectedCount: 1, timeout: 0);
+
+        Assert.That(await elementList.CountAsync(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task WaitForCountAsync_ObservesPreCanceledToken()
+    {
+        var locator = MutableLocatorProxy.Create(out _);
+        var elementList = new ElementList<WebElement>(locator, item => new WebElement(item, "item"));
+        using var cancellationTokenSource = new CancellationTokenSource();
+        cancellationTokenSource.Cancel();
+
+        Assert.That(
+            await Assert.ThrowsAsync<OperationCanceledException>(async () =>
+                await elementList.WaitForCountAsync(1, cancellationToken: cancellationTokenSource.Token)),
+            Is.Not.Null);
+    }
+
+    [Test]
+    public async Task WaitForCountAsync_ThrowsWhenCountDoesNotMatchAtZeroTimeout()
+    {
+        var locator = MutableLocatorProxy.Create(out _);
+        var elementList = new ElementList<WebElement>(locator, item => new WebElement(item, "item"));
+
+        var exception = await Assert.ThrowsAsync<TimeoutException>(async () =>
+            await elementList.WaitForCountAsync(expectedCount: 1, timeout: 0));
+
+        Assert.That(exception!.Message, Does.Contain("within 0ms"));
+    }
+
+    [Test]
+    public async Task WaitForCountAsync_RejectsNegativeArguments()
+    {
+        var locator = MutableLocatorProxy.Create(out _);
+        var elementList = new ElementList<WebElement>(locator, item => new WebElement(item, "item"));
+
+        var negativeCountException = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            async () => await elementList.WaitForCountAsync(-1));
+        var negativeTimeoutException = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            async () => await elementList.WaitForCountAsync(0, -1));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(negativeCountException!.ParamName, Is.EqualTo("expectedCount"));
+            Assert.That(negativeTimeoutException!.ParamName, Is.EqualTo("timeout"));
+        });
+    }
+
+    [Test]
     public async Task CountAsync_UsesCachedSnapshotOnlyWhenOptedIn()
     {
         var locator = MutableLocatorProxy.Create(out var state);

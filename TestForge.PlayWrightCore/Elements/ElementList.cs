@@ -1,4 +1,5 @@
-﻿using Microsoft.Playwright;
+﻿using System.Diagnostics;
+using Microsoft.Playwright;
 using TestForge.PlayWrightCore.Helpers;
 
 namespace TestForge.PlayWrightCore.Elements
@@ -218,14 +219,18 @@ namespace TestForge.PlayWrightCore.Elements
         /// <summary>
         /// Wait until list has specific count
         /// </summary>
-        public async Task WaitForCountAsync(int expectedCount, int timeout = 30000)
+        public async Task WaitForCountAsync(int expectedCount, int timeout = 30000, CancellationToken cancellationToken = default)
         {
+            ArgumentOutOfRangeException.ThrowIfNegative(expectedCount);
+            ArgumentOutOfRangeException.ThrowIfNegative(timeout);
+
             TestLogger.Debug($"Waiting for {listName} to have {expectedCount} elements");
 
-            var startTime = DateTime.Now;
-            while ((DateTime.Now - startTime).TotalMilliseconds < timeout)
+            var stopwatch = Stopwatch.StartNew();
+            while (true)
             {
-                Refresh(); // Clear cache
+                cancellationToken.ThrowIfCancellationRequested();
+                Refresh();
                 var count = await CountAsync();
 
                 if (count == expectedCount)
@@ -234,10 +239,12 @@ namespace TestForge.PlayWrightCore.Elements
                     return;
                 }
 
-                await Task.Delay(500);
-            }
+                var remainingMilliseconds = timeout - stopwatch.ElapsedMilliseconds;
+                if (remainingMilliseconds <= 0)
+                    throw new TimeoutException($"{listName} did not reach expected count of {expectedCount} within {timeout}ms");
 
-            throw new TimeoutException($"{listName} did not reach expected count of {expectedCount} within {timeout}ms");
+                await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(500, remainingMilliseconds)), cancellationToken);
+            }
         }
 
         /// <summary>
