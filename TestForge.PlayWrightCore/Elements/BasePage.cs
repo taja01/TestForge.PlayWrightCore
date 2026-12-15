@@ -45,34 +45,35 @@ namespace TestForge.PlayWrightCore.Elements
                 });
         }
 
+        protected virtual TimeSpan ComponentsVisibilityTimeout => TimeSpan.FromSeconds(30);
+        protected virtual TimeSpan ComponentsVisibilityPollingInterval => TimeSpan.FromSeconds(1);
+
         protected async Task AssertComponentsVisibleAsync(params IVisibleElement[] components)
         {
+            string[] hiddenComponents = [];
             try
             {
                 await RetryPolicy.Create()
-                    .WithPollingInterval(TimeSpan.FromSeconds(1))
-                    .WithTimeout(TimeSpan.FromSeconds(30))
+                    .WithPollingInterval(ComponentsVisibilityPollingInterval)
+                    .WithTimeout(ComponentsVisibilityTimeout)
                     .ExecuteAsync<bool?>(async () =>
                     {
-                        var visibilityResults = await Task.WhenAll(components.Select(component =>
-                            component.IsVisibleAsync()));
-                        return visibilityResults.All(isVisible => isVisible) ? true : null;
+                        var visibilityResults = await Task.WhenAll(components.Select(async component =>
+                        {
+                            var name = component is AbstractWebElementContainer element && !string.IsNullOrWhiteSpace(element.PropertyName)
+                                ? element.PropertyName
+                                : component.GetType().Name;
+                            return (Name: name, IsVisible: await component.IsVisibleAsync());
+                        }));
+                        hiddenComponents = visibilityResults
+                            .Where(result => !result.IsVisible)
+                            .Select(result => result.Name)
+                            .ToArray();
+                        return hiddenComponents.Length == 0 ? true : null;
                     });
             }
-            catch (TimeoutException)
+            catch (TimeoutException) when (hiddenComponents.Length > 0)
             {
-                var notVisible = await Task.WhenAll(components.Select(async component =>
-                {
-                    var name = component is AbstractWebElementContainer element && !string.IsNullOrWhiteSpace(element.PropertyName)
-                        ? element.PropertyName
-                        : component.GetType().Name;
-                    return (Name: name, IsVisible: await component.IsVisibleAsync());
-                }));
-                var hiddenComponents = notVisible.Where(result => !result.IsVisible).Select(result => result.Name).ToList();
-
-                if (hiddenComponents.Count == 0)
-                    return;
-
                 throw new AssertionException(
                     $"The following element(s) are not visible:{Environment.NewLine}" +
                     string.Join(Environment.NewLine, hiddenComponents.Select(name => $"  - {name}")));

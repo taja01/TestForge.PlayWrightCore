@@ -20,18 +20,18 @@ public class BasePageTests
     }
 
     [Test]
-    public async Task AssertComponentsVisibleAsync_ReportsHiddenComponentAfterTimeout()
+    public async Task AssertComponentsVisibleAsync_ReportsLastHiddenComponentsOnTimeout()
     {
-        var page = TestPage.CreateWithoutConfiguration();
-        var component = new TimedOutThenHiddenElement();
+        var page = TestPage.CreateWithoutConfiguration(TimeSpan.Zero);
+        var component = new AlwaysHiddenElement();
 
         var exception = await Assert.ThrowsAsync<AssertionException>(async () =>
             await page.AssertComponentsVisibleAsync(component));
 
         Assert.Multiple(() =>
         {
-            Assert.That(exception!.Message, Does.Contain(nameof(TimedOutThenHiddenElement)));
-            Assert.That(component.CallCount, Is.EqualTo(2));
+            Assert.That(exception!.Message, Does.Contain(nameof(AlwaysHiddenElement)));
+            Assert.That(component.CallCount, Is.EqualTo(1));
         });
     }
 
@@ -85,12 +85,19 @@ public class BasePageTests
 
     private sealed class TestPage : BasePage
     {
+        private TimeSpan? _visibilityTimeout;
         private TestPage() : base(null!) { }
 
-        public static TestPage CreateWithoutConfiguration() =>
-            (TestPage)RuntimeHelpers.GetUninitializedObject(typeof(TestPage));
+        public static TestPage CreateWithoutConfiguration(TimeSpan? visibilityTimeout = null)
+        {
+            var page = (TestPage)RuntimeHelpers.GetUninitializedObject(typeof(TestPage));
+            page._visibilityTimeout = visibilityTimeout;
+            return page;
+        }
 
         protected override LoadState PageLoadState => LoadState.DOMContentLoaded;
+        protected override TimeSpan ComponentsVisibilityTimeout => _visibilityTimeout ?? TimeSpan.FromSeconds(30);
+        protected override TimeSpan ComponentsVisibilityPollingInterval => TimeSpan.FromSeconds(1);
 
         public void SetPage(IPage page) =>
             typeof(BasePage).GetField("Page", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(this, page);
@@ -124,16 +131,13 @@ public class BasePageTests
         }
     }
 
-    private sealed class TimedOutThenHiddenElement : IVisibleElement
+    private sealed class AlwaysHiddenElement : IVisibleElement
     {
         public int CallCount { get; private set; }
 
         public Task<bool> IsVisibleAsync()
         {
             CallCount++;
-            if (CallCount == 1)
-                throw new TimeoutException("Visibility check timed out");
-
             return Task.FromResult(false);
         }
     }
