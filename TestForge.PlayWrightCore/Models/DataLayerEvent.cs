@@ -11,6 +11,6 @@ namespace TestForge.PlayWrightCore.Models
         [JsonPropertyName("event")]
         public string Event { get; set; } = string.Empty;
 
-        public Dictionary<string, JsonElement> AdditionalData { get; internal set; }
+        public Dictionary<string, JsonElement> AdditionalData { get; internal set; } = [];
     }
 }

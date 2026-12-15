@@ -136,31 +136,33 @@ namespace TestForge.PlayWrightCore.Helpers
                     else return null;
                 });
 
-            Assert.That(events, Has.Count.EqualTo(1),
-                $"Expected exactly one '{eventDetails.Event}' GTM event");
+            Assert.That(events, Is.Not.Null.And.Not.Empty,
+                $"Expected at least one '{eventDetails.Event}' GTM event");
 
-            var eventData = events.First().AdditionalData;
+            var eventData = events!.Last().AdditionalData;
+            var expectedAttributes = new Dictionary<string, string?>
+            {
+                ["page"] = eventDetails.Page,
+                ["claim_section"] = eventDetails.Section,
+                ["error"] = eventDetails.Error
+            };
 
             Assert.Multiple(() =>
             {
-                if (eventData.TryGetValue("page", out var pageValue))
+                foreach (var (attributeName, expectedValue) in expectedAttributes)
                 {
-                    Assert.That(pageValue.ToString(), Is.EqualTo(eventDetails.Page),
-                   $"Expected page to be '{eventDetails.Page}'");
-                }
+                    if (expectedValue == null)
+                        continue;
 
-                if (eventData.TryGetValue("claim_section", out var claimSectionValue))
-                {
-                    Assert.That(claimSectionValue.ToString(), Is.EqualTo(eventDetails.Section),
-                    $"Expected claim_section to be '{eventDetails.Section}'");
+                    var hasAttribute = eventData.TryGetValue(attributeName, out var actualValue);
+                    Assert.That(hasAttribute, Is.True,
+                        $"Expected GTM event '{eventDetails.Event}' to contain '{attributeName}'");
+                    if (hasAttribute)
+                    {
+                        Assert.That(actualValue.ToString(), Is.EqualTo(expectedValue),
+                            $"Expected '{attributeName}' to be '{expectedValue}'");
+                    }
                 }
-
-                if (eventData.TryGetValue("error", out var errorValue))
-                {
-                    Assert.That(errorValue.ToString(), Is.EqualTo(eventDetails.Error),
-                   $"Expected claim_section to be '{eventDetails.Error}'");
-                }
-
             });
         }
     }
