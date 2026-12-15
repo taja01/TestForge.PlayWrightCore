@@ -44,26 +44,36 @@ namespace TestForge.PlayWrightCore.Elements
 
         protected async Task AssertComponentsVisibleAsync(params IVisibleElement[] components)
         {
-            var results = await RetryPolicy.Create()
-                .WithPollingInterval(TimeSpan.FromSeconds(1))
-                .WithTimeout(TimeSpan.FromSeconds(30))
-                .ExecuteAsync(async () =>
-                {
-                    var visibilityResults = new List<(string Name, bool IsVisible)>();
-                    foreach (var component in components)
+            try
+            {
+                await RetryPolicy.Create()
+                    .WithPollingInterval(TimeSpan.FromSeconds(1))
+                    .WithTimeout(TimeSpan.FromSeconds(30))
+                    .ExecuteAsync<bool?>(async () =>
                     {
-                        var isVisible = await component.IsVisibleAsync();
-                        visibilityResults.Add((component.GetType().Name, isVisible));
-                    }
-                    return visibilityResults.Any(r => !r.IsVisible) ? null : visibilityResults;
-                });
+                        var visibilityResults = await Task.WhenAll(components.Select(component =>
+                            component.IsVisibleAsync()));
+                        return visibilityResults.All(isVisible => isVisible) ? true : null;
+                    });
+            }
+            catch (TimeoutException)
+            {
+                var notVisible = await Task.WhenAll(components.Select(async component =>
+                {
+                    var name = component is AbstractWebElementContainer element && !string.IsNullOrWhiteSpace(element.PropertyName)
+                        ? element.PropertyName
+                        : component.GetType().Name;
+                    return (Name: name, IsVisible: await component.IsVisibleAsync());
+                }));
+                var hiddenComponents = notVisible.Where(result => !result.IsVisible).Select(result => result.Name).ToList();
 
-            var notVisible = results.Where(r => !r.IsVisible).Select(r => r.Name).ToList();
+                if (hiddenComponents.Count == 0)
+                    return;
 
-            if (notVisible.Count > 0)
                 throw new AssertionException(
                     $"The following element(s) are not visible:{Environment.NewLine}" +
-                    string.Join(Environment.NewLine, notVisible.Select(n => $"  - {n}")));
+                    string.Join(Environment.NewLine, hiddenComponents.Select(name => $"  - {name}")));
+            }
         }
 
         public abstract Task NavigateAsync();
