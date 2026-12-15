@@ -1,4 +1,5 @@
-﻿using Microsoft.Playwright;
+﻿using System.Text.Json;
+using Microsoft.Playwright;
 
 namespace TestForge.PlayWrightCore.Helpers
 {
@@ -29,9 +30,70 @@ namespace TestForge.PlayWrightCore.Helpers
             if (!File.Exists(sessionPath))
                 return false;
 
-            var storageState = await File.ReadAllTextAsync(sessionPath);
-            // You'll need to create a new context with this storage state
-            // This is typically done at context creation time
+            using var document = JsonDocument.Parse(await File.ReadAllTextAsync(sessionPath));
+            var root = document.RootElement;
+
+            var cookies = new List<Cookie>();
+            if (root.TryGetProperty("cookies", out var cookieArray))
+            {
+                foreach (var cookieElement in cookieArray.EnumerateArray())
+                {
+                    var cookie = new Cookie
+                    {
+                        Name = cookieElement.GetProperty("name").GetString()!,
+                        Value = cookieElement.GetProperty("value").GetString()!,
+                        Domain = cookieElement.GetProperty("domain").GetString()!,
+                        Path = cookieElement.GetProperty("path").GetString()!
+                    };
+
+                    if (cookieElement.TryGetProperty("expires", out var expires) && expires.ValueKind == JsonValueKind.Number)
+                        cookie.Expires = (float)expires.GetDouble();
+                    if (cookieElement.TryGetProperty("httpOnly", out var httpOnly))
+                        cookie.HttpOnly = httpOnly.GetBoolean();
+                    if (cookieElement.TryGetProperty("secure", out var secure))
+                        cookie.Secure = secure.GetBoolean();
+                    if (cookieElement.TryGetProperty("sameSite", out var sameSite) &&
+                        Enum.TryParse<SameSiteAttribute>(sameSite.GetString(), ignoreCase: true, out var sameSiteAttribute))
+                    {
+                        cookie.SameSite = sameSiteAttribute;
+                    }
+
+                    cookies.Add(cookie);
+                }
+            }
+
+            if (cookies.Count > 0)
+                await _page.Context.AddCookiesAsync(cookies);
+
+            var localStorageByOrigin = new Dictionary<string, Dictionary<string, string>>();
+            if (root.TryGetProperty("origins", out var origins))
+            {
+                foreach (var origin in origins.EnumerateArray())
+                {
+                    var entries = new Dictionary<string, string>();
+                    if (origin.TryGetProperty("localStorage", out var localStorage))
+                    {
+                        foreach (var entry in localStorage.EnumerateArray())
+                        {
+                            entries[entry.GetProperty("name").GetString()!] = entry.GetProperty("value").GetString()!;
+                        }
+                    }
+
+                    localStorageByOrigin[origin.GetProperty("origin").GetString()!] = entries;
+                }
+            }
+
+            var storageJson = JsonSerializer.Serialize(localStorageByOrigin);
+            var initScript = "(() => { const stores = " + storageJson + "; const values = stores[window.location.origin]; if (values) { for (const [key, value] of Object.entries(values)) window.localStorage.setItem(key, value); } })();";
+            await _page.Context.AddInitScriptAsync(initScript);
+
+            if (Uri.TryCreate(_page.Url, UriKind.Absolute, out var currentUri) &&
+                currentUri.Scheme is "http" or "https" &&
+                localStorageByOrigin.TryGetValue(currentUri.GetLeftPart(UriPartial.Authority), out var currentOriginStorage))
+            {
+                await _page.EvaluateAsync("values => { for (const [key, value] of Object.entries(values)) window.localStorage.setItem(key, value); }", currentOriginStorage);
+            }
+
             return true;
         }
 
