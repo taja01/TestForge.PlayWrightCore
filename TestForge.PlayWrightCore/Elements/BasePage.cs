@@ -19,6 +19,7 @@ namespace TestForge.PlayWrightCore.Elements
             var config = PlayWrightConfigurationManager.Instance;
             RouteManager = new LocalizedRouteManager(
                 config.PlaywrightSettings.BaseUrl,
+                config.RoutingSettings.Routes,
                 config.RoutingSettings.DefaultLocale
             );
         }

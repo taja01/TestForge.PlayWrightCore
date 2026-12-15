@@ -32,7 +32,7 @@ public class TestDataAndRoutingTests
     [Test]
     public void LocalizedRouteManager_GetUrl_RejectsUnknownRoute()
     {
-        var routes = new LocalizedRouteManager("https://example.test", "en-gb");
+        var routes = new LocalizedRouteManager("https://example.test", new Dictionary<string, Dictionary<string, string>>(), "en-gb");
 
         Assert.Throws<ArgumentException>(() => routes.GetUrl("UnknownRoute"));
     }
@@ -40,10 +40,14 @@ public class TestDataAndRoutingTests
     [Test]
     public void LocalizedRouteManager_GetUrl_RejectsUnsupportedLocale()
     {
-        var routes = new LocalizedRouteManager("https://example.test", "fr-fr");
+        var configuredRoutes = new Dictionary<string, Dictionary<string, string>>
+        {
+            ["Home"] = new() { ["en-gb"] = "home" }
+        };
+        var routes = new LocalizedRouteManager("https://example.test", configuredRoutes, "fr-fr");
 
         var exception = Assert.Throws<ArgumentException>(
-            () => routes.GetUrl(LocalizedRouteManager.RouteKeys.DataSubjectRights));
+            () => routes.GetUrl("Home"));
 
         Assert.That(exception!.Message, Does.Contain("fr-fr"));
     }

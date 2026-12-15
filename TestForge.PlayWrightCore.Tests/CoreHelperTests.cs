@@ -40,13 +40,17 @@ public class CoreHelperTests
     }
 
     [Test]
-    public void LocalizedRouteManager_GetUrl_CombinesBaseLocaleAndRoute()
+    public void LocalizedRouteManager_GetUrl_CombinesBaseLocaleAndConfiguredRoute()
     {
-        var routes = new LocalizedRouteManager("https://example.test/", "en-gb");
+        var configuredRoutes = new Dictionary<string, Dictionary<string, string>>
+        {
+            ["Home"] = new() { ["en-gb"] = "home" }
+        };
+        var routes = new LocalizedRouteManager("https://example.test/", configuredRoutes, "en-gb");
 
-        var result = routes.GetUrl(LocalizedRouteManager.RouteKeys.DataSubjectRights);
+        var result = routes.GetUrl("Home");
 
-        Assert.That(result, Is.EqualTo("https://example.test/en-gb/information-and-services/about-us/data-subject-rights"));
+        Assert.That(result, Is.EqualTo("https://example.test/en-gb/home"));
     }
 
     [Test]

@@ -1,11 +1,9 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-
-namespace TestForge.PlayWrightCore.Config
+﻿namespace TestForge.PlayWrightCore.Config
 {
     public class RoutingSettings
     {
         public string DefaultLocale { get; set; } = "en-gb";
+
+        public Dictionary<string, Dictionary<string, string>> Routes { get; set; } = [];
     }
 }
