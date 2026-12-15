@@ -83,6 +83,36 @@ public class ElementListTests
     }
 
     [Test]
+    public async Task FilterAsync_StreamsLiveItemsInOrderWithoutMaterializingAllLocators()
+    {
+        var locator = MutableLocatorProxy.Create(out var state);
+        state.Count = 3;
+        var createdItems = 0;
+        var testedItems = new List<int>();
+        var elementList = new ElementList<WebElement>(locator, item =>
+        {
+            createdItems++;
+            return new WebElement(item, createdItems.ToString());
+        });
+
+        var filtered = await elementList.FilterAsync(item =>
+        {
+            testedItems.Add(int.Parse(item.PropertyName));
+            return Task.FromResult(int.Parse(item.PropertyName) % 2 == 1);
+        });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(filtered.Select(item => item.PropertyName), Is.EqualTo(new[] { "1", "3" }));
+            Assert.That(testedItems, Is.EqualTo(new[] { 1, 2, 3 }));
+            Assert.That(createdItems, Is.EqualTo(3));
+            Assert.That(state.AllCallCount, Is.Zero);
+            Assert.That(state.CountCallCount, Is.EqualTo(1));
+            Assert.That(state.NthCallCount, Is.EqualTo(3));
+        });
+    }
+
+    [Test]
     public async Task FindAsync_CreatesOnlyItemsThroughFirstMatchWhenNotCached()
     {
         var locator = MutableLocatorProxy.Create(out var state);

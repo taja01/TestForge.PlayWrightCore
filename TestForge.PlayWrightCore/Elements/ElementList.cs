@@ -151,18 +151,33 @@ namespace TestForge.PlayWrightCore.Elements
         /// </summary>
         public async Task<List<T>> FilterAsync(Func<T, Task<bool>> predicate)
         {
-            var items = await ItemsAsync();
             var filtered = new List<T>();
-
-            foreach (var item in items)
+            if (cacheItems)
             {
+                var items = await ItemsAsync();
+                foreach (var item in items)
+                {
+                    if (await predicate(item))
+                    {
+                        filtered.Add(item);
+                    }
+                }
+
+                TestLogger.Debug($"Filtered {listName}: {filtered.Count} of {items.Count} items matched");
+                return filtered;
+            }
+
+            var count = await rootLocator.CountAsync();
+            for (var index = 0; index < count; index++)
+            {
+                var item = factory(rootLocator.Nth(index));
                 if (await predicate(item))
                 {
                     filtered.Add(item);
                 }
             }
 
-            TestLogger.Debug($"Filtered {listName}: {filtered.Count} of {items.Count} items matched");
+            TestLogger.Debug($"Filtered {listName}: {filtered.Count} of {count} items matched");
             return filtered;
         }
 
