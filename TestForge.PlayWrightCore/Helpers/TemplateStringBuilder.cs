@@ -53,7 +53,17 @@ namespace TestForge.PlayWrightCore.Helpers
                 throw new InvalidOperationException(
                     $"No more placeholders to replace. Template has {_placeholders.Count} placeholder(s).");
 
-            _text = _text.Replace(_placeholders[_varIndex], value);
+            var placeholder = _placeholders[_varIndex];
+            var placeholderIndex = _text.IndexOf(placeholder, StringComparison.Ordinal);
+            if (placeholderIndex < 0)
+            {
+                throw new InvalidOperationException($"Placeholder '{placeholder}' is no longer present in the template.");
+            }
+
+            _text = string.Concat(
+                _text.AsSpan(0, placeholderIndex),
+                value,
+                _text.AsSpan(placeholderIndex + placeholder.Length));
             _varIndex++;
 
             return this;

@@ -1,3 +1,4 @@
 <Solution>
+  <Project Path="TestForge.PlayWrightCore.Tests/TestForge.PlayWrightCore.Tests.csproj" />
   <Project Path="TestForge.PlayWrightCore/TestForge.PlayWrightCore.csproj" Id="23ecd814-f327-45c9-8f47-116e769869f7" />
 </Solution>
