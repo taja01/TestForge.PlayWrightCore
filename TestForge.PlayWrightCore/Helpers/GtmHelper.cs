@@ -1,6 +1,5 @@
 ﻿using Microsoft.Playwright;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using TestForge.PlayWrightCore.Models;
 using TestForge.Retry;
 
@@ -41,45 +40,27 @@ namespace TestForge.PlayWrightCore.Helpers
         public async Task<List<DataLayerEvent>> GetAllEventsAsync()
         {
             var jsonElement = await _page.EvaluateAsync("() => window.dataLayer || []");
-            var stringValue = jsonElement.Value.ToString();
-
-            var options = new JsonSerializerOptions
-            {
-                PropertyNameCaseInsensitive = true,
-                DefaultIgnoreCondition = JsonIgnoreCondition.Never
-            };
-
             var allEvents = new List<DataLayerEvent>();
 
-            try
+            foreach (var element in jsonElement.Value.EnumerateArray())
             {
-                using var doc = JsonDocument.Parse(stringValue);
-                foreach (var element in doc.RootElement.EnumerateArray())
+                var dataLayerEvent = new DataLayerEvent();
+
+                foreach (var property in element.EnumerateObject())
                 {
-                    var dataLayerEvent = new DataLayerEvent();
-
-                    foreach (var property in element.EnumerateObject())
+                    if (property.Name == "event" && property.Value.ValueKind == JsonValueKind.String)
                     {
-                        if (property.Name == "event" && property.Value.ValueKind == JsonValueKind.String)
-                        {
-                            dataLayerEvent.Event = property.Value.GetString() ?? string.Empty;
-                        }
-                        else if (property.Value.ValueKind != JsonValueKind.Undefined &&
-                                 !property.Value.ToString().StartsWith("ref:"))
-                        {
-                            // Skip DOM node references and add other properties to AdditionalData
-                            dataLayerEvent.AdditionalData ??= new Dictionary<string, JsonElement>();
-                            dataLayerEvent.AdditionalData[property.Name] = property.Value.Clone();
-                        }
+                        dataLayerEvent.Event = property.Value.GetString() ?? string.Empty;
                     }
-
-                    allEvents.Add(dataLayerEvent);
+                    else if (property.Value.ValueKind != JsonValueKind.Undefined &&
+                             !(property.Value.ValueKind == JsonValueKind.String &&
+                               property.Value.GetString()!.StartsWith("ref:", StringComparison.Ordinal)))
+                    {
+                        dataLayerEvent.AdditionalData[property.Name] = property.Value.Clone();
+                    }
                 }
-            }
-            catch (JsonException ex)
-            {
-                TestLogger.Warning($"Failed to parse dataLayer: {ex.Message}");
-                return [];
+
+                allEvents.Add(dataLayerEvent);
             }
 
             return allEvents;
