@@ -108,18 +108,17 @@ namespace TestForge.PlayWrightCore.Helpers
 
         public async Task ValidateEventTriggeredAsync(GtmEventDetails eventDetails)
         {
-            await RetryPolicy.Create()
+            var matchingEvents = await RetryPolicy.Create()
                 .WithPollingInterval(TimeSpan.FromSeconds(1))
                 .WithTimeout(TimeSpan.FromSeconds(10))
-                .ExecuteAsync<bool?>(async () =>
+                .ExecuteAsync<JsonElement?>(async () =>
                 {
-                    var eventExists = await _page.EvaluateAsync<bool>(
-                        "eventName => Array.isArray(window.dataLayer) && window.dataLayer.some(item => item && item.event === eventName)",
+                    return await _page.EvaluateAsync<JsonElement?>(
+                        "eventName => { const events = Array.isArray(window.dataLayer) ? window.dataLayer.filter(item => item && item.event === eventName) : []; return events.length ? events : null; }",
                         eventDetails.Event);
-                    return eventExists ? true : null;
                 });
 
-            var events = await GetEventsByNameAsync(eventDetails.Event);
+            var events = ParseEvents(matchingEvents.Value);
             Assert.That(events, Is.Not.Null.And.Not.Empty,
                 $"Expected at least one '{eventDetails.Event}' GTM event");
 

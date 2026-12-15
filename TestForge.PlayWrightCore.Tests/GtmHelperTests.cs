@@ -49,7 +49,7 @@ public class GtmHelperTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(state.EventPresenceCheckCount, Is.EqualTo(1));
+            Assert.That(state.EventPresenceCheckCount, Is.Zero);
             Assert.That(state.FilterCallCount, Is.EqualTo(1));
             Assert.That(state.FullDataLayerReadCount, Is.Zero);
             Assert.That(state.EventName, Is.EqualTo("page_view"));
@@ -79,11 +79,12 @@ public class GtmHelperTests
                 throw new NotSupportedException($"Unexpected page member: {targetMethod?.Name}");
 
             var expression = (string)args![0]!;
-            if (expression.Contains("some(item =>", StringComparison.Ordinal))
+            if (expression.Contains("events.length ? events : null", StringComparison.Ordinal))
             {
-                EventPresenceCheckCount++;
+                FilterCallCount++;
+                FilterExpression = expression;
                 EventName = (string)args![1]!;
-                return Task.FromResult(true);
+                return Task.FromResult<JsonElement?>(FilteredEvents);
             }
 
             if (expression.Contains("filter(item =>", StringComparison.Ordinal))
