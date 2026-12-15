@@ -24,24 +24,11 @@ namespace TestForge.PlayWrightCore.Helpers
         /// <summary>
         /// Mock API response with specific status code and body
         /// </summary>
-        public async Task MockApiResponseAsync(string urlPattern, int statusCode, object? responseBody = null)
+        public Task MockApiResponseAsync(string urlPattern, int statusCode, object? responseBody = null)
         {
-            await _page.RouteAsync(GetRoutePattern(urlPattern), async route =>
-            {
-                var response = new RouteFulfillOptions
-                {
-                    Status = statusCode,
-                };
-
-                if (responseBody != null)
-                {
-                    response.ContentType = "application/json; charset=utf-8";
-                    response.Body = JsonSerializer.Serialize(responseBody);
-                }
-
-                await route.FulfillAsync(response);
-                TestLogger.Info($"Mocked {urlPattern} with status {statusCode}");
-            });
+            var body = responseBody == null ? null : JsonSerializer.Serialize(responseBody);
+            var contentType = responseBody == null ? null : "application/json; charset=utf-8";
+            return RegisterResponseAsync(urlPattern, statusCode, body, contentType);
         }
 
         /// <summary>
@@ -50,17 +37,8 @@ namespace TestForge.PlayWrightCore.Helpers
         public async Task MockApiResponseFromFileAsync(string urlPattern, int statusCode, string jsonFilePath)
         {
             var jsonContent = await File.ReadAllTextAsync(jsonFilePath);
-
-            await _page.RouteAsync(GetRoutePattern(urlPattern), async route =>
-            {
-                await route.FulfillAsync(new RouteFulfillOptions
-                {
-                    Status = statusCode,
-                    ContentType = "application/json",
-                    Body = jsonContent
-                });
-                TestLogger.Info($"Mocked {urlPattern} with status {statusCode} from file {jsonFilePath}");
-            });
+            await RegisterResponseAsync(urlPattern, statusCode, jsonContent, "application/json");
+            TestLogger.Info($"Mocked {urlPattern} with status {statusCode} from file {jsonFilePath}");
         }
 
         /// <summary>
@@ -68,16 +46,8 @@ namespace TestForge.PlayWrightCore.Helpers
         /// </summary>
         public async Task MockApiEmptyResponseAsync(string urlPattern, int statusCode = 200)
         {
-            await _page.RouteAsync(GetRoutePattern(urlPattern), async route =>
-            {
-                await route.FulfillAsync(new RouteFulfillOptions
-                {
-                    Status = statusCode,
-                    ContentType = "application/json",
-                    Body = "{}"
-                });
-                TestLogger.Info($"Mocked {urlPattern} with empty response, status {statusCode}");
-            });
+            await RegisterResponseAsync(urlPattern, statusCode, "{}", "application/json");
+            TestLogger.Info($"Mocked {urlPattern} with empty response, status {statusCode}");
         }
 
         /// <summary>
@@ -92,7 +62,7 @@ namespace TestForge.PlayWrightCore.Helpers
         public async Task MockApiFailureAsync(string urlPattern, int statusCode = 500, string errorMessage = "Internal Server Error")
         {
             var body = JsonSerializer.Serialize(new { error = errorMessage });
-            await RegisterJsonResponseAsync(urlPattern, statusCode, body);
+            await RegisterResponseAsync(urlPattern, statusCode, body, "application/json");
         }
 
         public async Task InterceptAndModifyRequestAsync(string urlPattern, Dictionary<string, string> headers)
@@ -103,16 +73,17 @@ namespace TestForge.PlayWrightCore.Helpers
             });
         }
 
-        private async Task RegisterJsonResponseAsync(string urlPattern, int statusCode, string body)
+        private async Task RegisterResponseAsync(string urlPattern, int statusCode, string? body, string? contentType)
         {
             await _page.RouteAsync(GetRoutePattern(urlPattern), async route =>
             {
-                await route.FulfillAsync(new RouteFulfillOptions
-                {
-                    Status = statusCode,
-                    ContentType = "application/json",
-                    Body = body
-                });
+                var response = new RouteFulfillOptions { Status = statusCode };
+                if (contentType != null)
+                    response.ContentType = contentType;
+                if (body != null)
+                    response.Body = body;
+
+                await route.FulfillAsync(response);
             });
         }
 
