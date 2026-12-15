@@ -83,6 +83,55 @@ public class ElementListTests
     }
 
     [Test]
+    public async Task FindAsync_CreatesOnlyItemsThroughFirstMatchWhenNotCached()
+    {
+        var locator = MutableLocatorProxy.Create(out var state);
+        state.Count = 10;
+        var createdItems = 0;
+        var elementList = new ElementList<WebElement>(locator, item =>
+        {
+            createdItems++;
+            return new WebElement(item, "item");
+        });
+
+        var result = await elementList.FindAsync(_ => Task.FromResult(true));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result, Is.Not.Null);
+            Assert.That(createdItems, Is.EqualTo(1));
+            Assert.That(state.AllCallCount, Is.Zero);
+            Assert.That(state.CountCallCount, Is.EqualTo(1));
+            Assert.That(state.NthCallCount, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public async Task FindAsync_UsesCachedItemsWhenCachingIsEnabled()
+    {
+        var locator = MutableLocatorProxy.Create(out var state);
+        var firstItem = MutableLocatorProxy.Create(out _);
+        var secondItem = MutableLocatorProxy.Create(out _);
+        state.Items = [firstItem, secondItem];
+        var createdItems = 0;
+        var elementList = new ElementList<WebElement>(locator, item =>
+        {
+            createdItems++;
+            return new WebElement(item, "item");
+        }, cacheItems: true);
+
+        var result = await elementList.FindAsync(_ => Task.FromResult(true));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result, Is.Not.Null);
+            Assert.That(createdItems, Is.EqualTo(2));
+            Assert.That(state.AllCallCount, Is.EqualTo(1));
+            Assert.That(state.NthCallCount, Is.Zero);
+        });
+    }
+
+    [Test]
     public async Task GetAllTextContentsAsync_UsesBatchedLocatorReadByDefault()
     {
         var locator = MutableLocatorProxy.Create(out var state);
@@ -146,10 +195,12 @@ public class ElementListTests
     public class MutableLocatorProxy : DispatchProxy
     {
         public int Count { get; set; }
+        public int CountCallCount { get; private set; }
         public IReadOnlyList<string> TextContents { get; set; } = [];
         public IReadOnlyList<ILocator> Items { get; set; } = [];
         public string? TextContent { get; set; }
         public int AllCallCount { get; private set; }
+        public int NthCallCount { get; private set; }
         public int AllTextContentsCallCount { get; private set; }
         public int TextContentCallCount { get; private set; }
 
@@ -162,9 +213,20 @@ public class ElementListTests
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
+            if (targetMethod?.Name == nameof(ILocator.CountAsync))
+            {
+                CountCallCount++;
+                return Task.FromResult(Count);
+            }
+
+            if (targetMethod?.Name == nameof(ILocator.Nth))
+            {
+                NthCallCount++;
+                return (ILocator)(object)this;
+            }
+
             return targetMethod?.Name switch
             {
-                nameof(ILocator.CountAsync) => Task.FromResult(Count),
                 nameof(ILocator.AllAsync) => GetAllAsync(),
                 nameof(ILocator.AllTextContentsAsync) => GetAllTextContentsAsync(),
                 nameof(ILocator.TextContentAsync) => GetTextContentAsync(),
