@@ -1,10 +1,13 @@
-﻿namespace TestForge.PlayWrightCore.Config
+﻿using Microsoft.Playwright;
+
+namespace TestForge.PlayWrightCore.Config
 {
     public class PlaywrightSettings
     {
         public bool Headless { get; set; }
         public float SlowMo { get; set; }
         public int Timeout { get; set; }
+        public LoadState PageLoadState { get; set; } = LoadState.NetworkIdle;
         public string BrowserType { get; set; } = "chromium";
         public int ViewportWidth { get; set; }
         public int ViewportHeight { get; set; }

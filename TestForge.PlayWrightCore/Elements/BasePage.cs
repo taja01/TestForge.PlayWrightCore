@@ -24,9 +24,12 @@ namespace TestForge.PlayWrightCore.Elements
             );
         }
 
+        protected virtual LoadState PageLoadState =>
+            PlayWrightConfigurationManager.Instance.PlaywrightSettings.PageLoadState;
+
         public virtual async Task<bool> IsLoadedAsync()
         {
-            await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
+            await Page.WaitForLoadStateAsync(PageLoadState);
             return true;
         }
 
