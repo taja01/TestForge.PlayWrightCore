@@ -20,6 +20,35 @@ public class BasePageTests
     }
 
     [Test]
+    public async Task AssertComponentsVisibleAsync_ReportsHiddenComponentAfterTimeout()
+    {
+        var page = TestPage.CreateWithoutConfiguration();
+        var component = new TimedOutThenHiddenElement();
+
+        var exception = await Assert.ThrowsAsync<AssertionException>(async () =>
+            await page.AssertComponentsVisibleAsync(component));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(exception!.Message, Does.Contain(nameof(TimedOutThenHiddenElement)));
+            Assert.That(component.CallCount, Is.EqualTo(2));
+        });
+    }
+
+    [Test]
+    public async Task AssertComponentsVisibleAsync_PropagatesUnexpectedVisibilityErrors()
+    {
+        var page = TestPage.CreateWithoutConfiguration();
+        var expectedException = new InvalidOperationException("Visibility check failed");
+        var component = new ThrowingVisibilityElement(expectedException);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await page.AssertComponentsVisibleAsync(component));
+
+        Assert.That(exception, Is.SameAs(expectedException));
+    }
+
+    [Test]
     public async Task AssertComponentsVisibleAsync_ChecksComponentsConcurrently()
     {
         var page = TestPage.CreateWithoutConfiguration();
@@ -66,7 +95,7 @@ public class BasePageTests
         public void SetPage(IPage page) =>
             typeof(BasePage).GetField("Page", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(this, page);
 
-        public Task AssertComponentsVisibleAsync(params IVisibleElement[] components) =>
+        public new Task AssertComponentsVisibleAsync(params IVisibleElement[] components) =>
             base.AssertComponentsVisibleAsync(components);
 
         public override Task NavigateAsync() => Task.CompletedTask;
@@ -93,6 +122,25 @@ public class BasePageTests
 
             throw new NotSupportedException($"Unexpected page member: {targetMethod?.Name}");
         }
+    }
+
+    private sealed class TimedOutThenHiddenElement : IVisibleElement
+    {
+        public int CallCount { get; private set; }
+
+        public Task<bool> IsVisibleAsync()
+        {
+            CallCount++;
+            if (CallCount == 1)
+                throw new TimeoutException("Visibility check timed out");
+
+            return Task.FromResult(false);
+        }
+    }
+
+    private sealed class ThrowingVisibilityElement(Exception exception) : IVisibleElement
+    {
+        public Task<bool> IsVisibleAsync() => Task.FromException<bool>(exception);
     }
 
     private sealed class BlockingVisibilityElement(
